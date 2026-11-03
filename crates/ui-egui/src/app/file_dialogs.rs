@@ -71,8 +71,100 @@ enum Step {
     Replace { path: String, then: Then },
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub type Dialogs = craft_dialogs::Dialogs<Asked>;
+
+#[cfg(target_env = "ohos")]
+pub use ability_dialogs::Dialogs;
+
+/// Keep the existing continuations on the UI thread while the Ability picker awaits ArkUI.
+#[cfg(target_env = "ohos")]
+mod ability_dialogs {
+    use super::Asked;
+    use craft_dialogs::{Answer, FileDialog, Message, Request};
+    use std::{collections::VecDeque, sync::mpsc};
+
+    pub struct Dialogs {
+        queue: VecDeque<(Request, Asked)>,
+        open: Option<(Asked, mpsc::Receiver<Answer>)>,
+        wake: std::sync::Arc<std::sync::OnceLock<egui::Context>>,
+        #[cfg(test)]
+        answer_with: Option<craft_dialogs::Override>,
+    }
+
+    impl Dialogs {
+        pub(super) fn new(wake: std::sync::Arc<std::sync::OnceLock<egui::Context>>) -> Self {
+            Self {
+                queue: VecDeque::new(),
+                open: None,
+                wake,
+                #[cfg(test)]
+                answer_with: None,
+            }
+        }
+
+        pub(super) fn ask(&mut self, request: FileDialog, asked: Asked) {
+            self.queue.push_back((Request::File(request), asked));
+        }
+
+        pub(super) fn ask_message(&mut self, request: Message, asked: Asked) {
+            self.queue.push_back((Request::Message(request), asked));
+        }
+
+        pub(super) fn raise(&self) {}
+
+        pub(super) fn show_pending(&mut self, handler: Option<&mut crate::OhosDialogFn>) {
+            if self.open.is_none()
+                && let Some((request, asked)) = self.queue.pop_front()
+            {
+                let (tx, rx) = mpsc::channel();
+                #[cfg(test)]
+                if let Some(answer_with) = &mut self.answer_with {
+                    let _ = tx.send(answer_with(&request));
+                    self.open = Some((asked, rx));
+                    return;
+                }
+                if let Some(handler) = handler {
+                    handler(request, tx);
+                } else {
+                    let _ = tx.send(Answer::Unavailable("OpenHarmony file picker is unavailable".into()));
+                }
+                self.open = Some((asked, rx));
+            }
+            if self.open.is_some()
+                && let Some(ctx) = self.wake.get()
+            {
+                // Also detects a task dropped without answering, even if no platform wake arrives.
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+
+        pub(super) fn take_answers(&mut self) -> Vec<(Asked, Answer)> {
+            let Some((_, rx)) = &self.open else { return Vec::new() };
+            let answer = match rx.try_recv() {
+                Ok(answer) => answer,
+                Err(mpsc::TryRecvError::Empty) => return Vec::new(),
+                Err(mpsc::TryRecvError::Disconnected) => Answer::Unavailable("The file dialog stopped without an answer".into()),
+            };
+            self.open.take().map(|(asked, _)| vec![(asked, answer)]).unwrap_or_default()
+        }
+
+        #[cfg(test)]
+        pub(super) fn set_override(&mut self, answer: Option<craft_dialogs::Override>) {
+            self.answer_with = answer;
+        }
+
+        #[cfg(test)]
+        pub(super) fn is_open(&self) -> bool {
+            self.open.is_some()
+        }
+
+        #[cfg(test)]
+        pub(super) fn queued(&self) -> usize {
+            self.queue.len()
+        }
+    }
+}
 
 /// A dialog that can't show (no window, no platform dialog) and the reason.
 #[cfg(not(target_arch = "wasm32"))]
@@ -83,7 +175,7 @@ const DIALOG_UNAVAILABLE: &str = "The file dialog couldn't be shown";
 const NO_PICKER: &str = "needs a file picker";
 
 /// The dialogs, with a wake-up that repaints once the first frame has given it the context.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub(crate) fn new_dialogs(ctx: std::sync::Arc<std::sync::OnceLock<egui::Context>>) -> Dialogs {
     craft_dialogs::Dialogs::new(std::sync::Arc::new(move || {
         if let Some(ctx) = ctx.get() {
@@ -92,7 +184,34 @@ pub(crate) fn new_dialogs(ctx: std::sync::Arc<std::sync::OnceLock<egui::Context>
     }))
 }
 
+#[cfg(target_env = "ohos")]
+pub(crate) fn new_dialogs(ctx: std::sync::Arc<std::sync::OnceLock<egui::Context>>) -> Dialogs {
+    Dialogs::new(ctx)
+}
+
 impl DesignApp {
+    /// Keep Save-and-Close's continuation pending until the destination folder is authorized.
+    #[cfg(target_env = "ohos")]
+    pub(crate) fn authorize_save_then(
+        &mut self,
+        path: &str,
+        after: impl FnOnce(&mut DesignApp) -> Result<Value, String> + 'static,
+    ) -> Result<Value, String> {
+        let parent = std::path::Path::new(path).parent().ok_or("The save path has no containing folder")?.to_path_buf();
+        let dialog = craft_dialogs::FileDialog::folder().directory(&parent);
+        self.ask_file(
+            dialog,
+            Bound::Document,
+            Step::Open(Box::new(move |app, selected| {
+                if std::path::Path::new(&selected) != parent {
+                    return Err(format!("Select {} to save this file safely, or use Save As", parent.display()));
+                }
+                after(app)
+            })),
+        );
+        Ok(Value::Null)
+    }
+
     /// Ask for a file to open for `purpose` (`open`, `place`, `relink`…: it sets the file types).
     /// `then` runs with its path on a later frame; Cancel runs nothing.
     #[track_caller]
@@ -208,7 +327,13 @@ impl DesignApp {
     /// window: on macOS Save and message boxes are sheets on it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn show_file_dialogs<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle>(&mut self, parent: Option<&W>) {
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
         self.file_dialogs.show_pending(parent);
+        #[cfg(target_env = "ohos")]
+        {
+            let _ = parent;
+            self.file_dialogs.show_pending(self.services.ohos_dialog.as_mut());
+        }
     }
 
     /// Runs the continuations of the dialogs that have answered, and of answers held until the

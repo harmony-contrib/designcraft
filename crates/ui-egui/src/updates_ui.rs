@@ -4,39 +4,41 @@ use serde_json::Value;
 
 use crate::DesignApp;
 
-#[cfg(all(not(target_arch = "wasm32"), test))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos"), test))]
 use craft_update::updater::Status;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::updater::{Action, Updater};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::{CheckResultDialog, CheckResultResponse};
 
 pub(crate) struct Runtime {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     updater: Updater,
     /// The desktop app turns the check at start on; tests and the web build leave it off.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     startup_check: bool,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     check_requested: bool,
     /// The context of the last frame, to wake the UI when a check is queued from a menu callback.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     repaint: Option<egui::Context>,
     /// The web build has no updater; its Help ▸ Check for Updates opens a window with a fixed message.
     #[cfg(target_arch = "wasm32")]
     pub(crate) manual_window_open: bool,
 }
 
+// Desktop needs a constructed Updater; OHOS intentionally has no updater fields.
+#[cfg_attr(target_env = "ohos", allow(clippy::derivable_impls))]
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             startup_check: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             check_requested: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             repaint: None,
             #[cfg(target_arch = "wasm32")]
             manual_window_open: false,
@@ -46,20 +48,25 @@ impl Default for Runtime {
 
 impl DesignApp {
     /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub fn set_startup_update_check(&mut self, on: bool) {
         self.updates_rt.startup_check = on;
     }
 }
 
 pub(crate) fn check(app: &mut DesignApp) -> Result<Value, String> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         app.updates_rt.check_requested = true;
         if let Some(ctx) = &app.updates_rt.repaint {
             ctx.request_repaint();
         }
         Ok(Value::Null)
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        let _ = app;
+        Err("Update checks are unavailable on OpenHarmony".into())
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -69,7 +76,7 @@ pub(crate) fn check(app: &mut DesignApp) -> Result<Value, String> {
 }
 
 pub(crate) fn tick(app: &mut DesignApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         let rt = &mut app.updates_rt;
         rt.repaint = Some(ctx.clone());
@@ -82,10 +89,14 @@ pub(crate) fn tick(app: &mut DesignApp, ctx: &egui::Context) {
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (app, ctx);
+    #[cfg(target_env = "ohos")]
+    let _ = (app, ctx);
 }
 
 pub(crate) fn show(app: &mut DesignApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_env = "ohos")]
+    let _ = (&app.updates_rt, ctx);
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         // The restart helper is scheduled before the app closes, so no update starts over unsaved work.
         let clean = !app.session.documents().iter().any(|d| d.is_dirty());
@@ -137,7 +148,7 @@ mod tests {
         let rt = Runtime::default();
         #[cfg(target_arch = "wasm32")]
         assert!(!rt.manual_window_open);
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
         {
             assert!(!rt.startup_check);
             assert!(!rt.updater.prompt_open());
@@ -146,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     fn startup_prompt_shows_and_closes() {
         let mut app = DesignApp::new(Session::new(), Default::default());
         let ctx = egui::Context::default();

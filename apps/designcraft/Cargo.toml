@@ -10,10 +10,14 @@ default-run = "designcraft"
 [lints]
 workspace = true
 
+[features]
+default = []
+ohos-control = []
+
 [dependencies]
 designcraft-engine = { workspace = true }
 designcraft-ui-egui = { workspace = true }
-eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "links", "clipboard"] }
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "links", "clipboard"] }
 egui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -23,13 +27,14 @@ log = { workspace = true }
 # Icon + VERSIONINFO for designcraft.exe; build.rs only uses it when the target is Windows.
 winresource = "0.1"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
+eframe = { workspace = true, features = ["wayland", "x11"] }
 # Not called here: craft-dialogs shows the dialogs. rfd's default features keep its Wayland
 # support on, so portal dialogs get the window as their parent.
 rfd = { workspace = true }
 arboard = { workspace = true }
 
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+[target.'cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))'.dependencies]
 # The same winit eframe uses: to pick the X11 backend (file drag-and-drop) in main.rs.
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 
@@ -57,7 +62,15 @@ craft-window = { workspace = true }
 # which the workspace forbids). Pinned exactly: review the diff before bumping.
 fmv-macos-events = "=0.1.0"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 # Native GNOME/Wayland controls without a bundled title font.
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita-notitle"] }
 
+[target.'cfg(target_env = "ohos")'.dependencies]
+eframe = { workspace = true, features = ["persistence"] }
+openharmony-ability = "1.0.0-beta.5"
+ohos-hilog-binding = { version = "0.2.3", features = ["log"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "extended-plugins"] }
+craft-dialogs = { workspace = true }
+designcraft-fonts = { workspace = true }
+craft-font-catalog = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "c5a1cbfb5f9049f9270955caffb5bee5997aebf7", default-features = false }

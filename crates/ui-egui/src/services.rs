@@ -11,6 +11,10 @@ pub type DownloadFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
 pub type ClipboardFn = Box<dyn FnMut() -> Option<String>>;
 
+/// Dispatch a native Ability dialog and deliver its answer on a later frame.
+#[cfg(target_env = "ohos")]
+pub type OhosDialogFn = Box<dyn FnMut(craft_dialogs::Request, std::sync::mpsc::Sender<craft_dialogs::Answer>)>;
+
 /// Keeps the window's frame as the app needs it; called once per frame, before it is laid out.
 pub type WindowFrameFn = Box<dyn FnMut()>;
 
@@ -21,6 +25,14 @@ pub type Inbox = std::sync::Arc<std::sync::Mutex<Vec<ImportedFile>>>;
 /// app asks for them itself and the host shows them (`DesignApp::show_file_dialogs`).
 #[derive(Default)]
 pub struct Services {
+    #[cfg(target_env = "ohos")]
+    pub ohos_dialog: Option<OhosDialogFn>,
+    /// A menu paste awaits the Ability pasteboard before executing the original command.
+    #[cfg(target_env = "ohos")]
+    pub ohos_paste: Option<Box<dyn FnMut(String, serde_json::Value, Option<u64>)>>,
+    /// Whether an atomic save may create a sibling temporary file in this folder.
+    #[cfg(target_env = "ohos")]
+    pub ohos_can_save: Option<Box<dyn Fn(&std::path::Path) -> bool>>,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
     /// Asynchronous open dialog for a purpose (`open`, `place`); the chosen file arrives later

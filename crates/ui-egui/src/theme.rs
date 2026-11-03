@@ -385,6 +385,26 @@ fn system_ui_fonts(craft: &[designcraft_fonts::CraftFont]) -> Option<Vec<SystemF
 /// The faces of [`SYSTEM_UI_FONTS`] that `db` has, for the scripts `craft` doesn't cover.
 fn installed_ui_fonts(db: &designcraft_fonts::FontDb, craft: &[designcraft_fonts::CraftFont]) -> Vec<SystemFont> {
     let mut faces: Vec<SystemFont> = Vec::new();
+    #[cfg(target_env = "ohos")]
+    {
+        use std::io::Read as _;
+        for (script, family, path) in [
+            ("Hans", "HarmonyOS Sans SC", "/system/fonts/HarmonyOS_Sans_SC.ttf"),
+            ("Hant", "HarmonyOS Sans TC", "/system/fonts/HarmonyOS_Sans_TC.ttf"),
+        ] {
+            if craft.iter().any(|f| f.scripts.contains(&script)) {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            if let Ok(file) = std::fs::File::open(path)
+                && file.take((40 << 20) + 1).read_to_end(&mut bytes).is_ok()
+                && !bytes.is_empty()
+                && bytes.len() <= 40 << 20
+            {
+                faces.push(SystemFont::new(script, family.into(), bytes, 0));
+            }
+        }
+    }
     for (script, sample, families) in SYSTEM_UI_FONTS {
         if craft.iter().any(|f| f.scripts.contains(script)) {
             continue;

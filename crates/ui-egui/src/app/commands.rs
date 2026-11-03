@@ -8,6 +8,15 @@ impl DesignApp {
         }
         // Only user-initiated runs touch the system clipboard, never the control channel's.
         let system_clipboard = !self.in_control && !self.control_input_frame.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(target_env = "ohos")]
+        if system_clipboard
+            && matches!(id, "edit.paste" | "edit.pasteWithoutFormatting")
+            && params.get("text").is_none()
+            && let Some(paste) = &mut self.services.ohos_paste
+        {
+            paste(id.to_owned(), params, self.session.active().map(|d| d.uid));
+            return Ok(Value::Null);
+        }
         let mut params = if system_clipboard { self.with_system_clipboard(id, params) } else { params };
         // Vector art copied in another app (Illustrator, VectorCraft, Figma) is SVG markup on the
         // system clipboard: with no insertion point it pastes as editable paths where text would go.

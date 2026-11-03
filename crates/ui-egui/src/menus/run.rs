@@ -44,6 +44,12 @@ pub(crate) fn save_then(app: &mut DesignApp, after: impl FnOnce(&mut DesignApp) 
         return after(app);
     }
     if app.session.active().is_some_and(|d| d.path.is_some()) {
+        #[cfg(target_env = "ohos")]
+        if let Some(path) = app.session.active().and_then(|d| d.path.clone())
+            && app.services.ohos_can_save.as_ref().is_some_and(|can_save| !can_save(std::path::Path::new(&path)))
+        {
+            return app.authorize_save_then(&path, move |app| save_then(app, after));
+        }
         app.run("file.save", json!({}))?;
         return after(app);
     }
@@ -158,6 +164,10 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
         }
         "app.save" | "app.saveDialog" if app.services.download.is_some() => download_document(app),
         "app.save" => {
+            #[cfg(target_env = "ohos")]
+            if app.services.ohos_can_save.is_some() {
+                return Some(save_then(app, |_| Ok(Value::Null)));
+            }
             if app.session.active().is_some_and(|d| d.path.is_some()) {
                 return Some(app.run("file.save", json!({})));
             }

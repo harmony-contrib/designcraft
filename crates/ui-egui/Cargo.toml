@@ -47,8 +47,10 @@ designcraft-fonts = { workspace = true, features = ["testing"] }
 serde_json = { workspace = true }
 toml = "1"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
 craft-update = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # File and message dialogs that never block the frame; the browser build uses its own path.
 craft-dialogs = { workspace = true }
 raw-window-handle = { workspace = true }
