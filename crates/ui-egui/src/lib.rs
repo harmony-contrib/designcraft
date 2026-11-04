@@ -60,6 +60,9 @@ use serde_json::{Value, json};
 pub use control::{ControlRequest, ControlResponse};
 pub use prefs::ReadPreferences;
 
+mod branding;
+pub use branding::Branding;
+
 mod app;
 mod clock;
 mod key_names;

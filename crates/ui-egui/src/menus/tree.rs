@@ -210,6 +210,7 @@ pub(super) fn menu_items(app: &mut DesignApp, ui: &mut egui::Ui, items: &[Item],
             Item::Cmd { label, id, params, shortcut: _ } => {
                 let lang = &app.ui.language;
                 let label = match id.as_str() {
+                    "help.about" | "app.quit" => crate::i18n::tr(lang, label).replace("DesignCraft", app.display_name()),
                     "window.workspace" => format!("[{}]", crate::i18n::workspace_name(lang, label)),
                     "window.resetWorkspace" => format!("{} {}", crate::i18n::tr(lang, "Reset"), crate::i18n::workspace_name(lang, &app.ui.workspace)),
                     _ => crate::i18n::tr(lang, label).to_owned(),

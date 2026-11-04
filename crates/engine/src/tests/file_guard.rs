@@ -35,6 +35,10 @@ const ALLOWED: &[(&str, &str)] = &[
         "the installed-font scan reads the platform's fixed font folders (`system_font_dirs`: no command parameter or document field names one), and `load_document_fonts` asks the caller's `allow` check about its folder and each font file before opening either",
     ),
     (
+        "ui-egui/src/theme.rs",
+        "OHOS UI fallback reads only the two fixed HarmonyOS Sans SC/TC files under /system/fonts, capped at 40 MiB per file; no command parameter or document path reaches this reader",
+    ),
+    (
         "ui-egui/src/app/file_dialogs.rs",
         "the host's own file dialogs: it only tests whether a path the user picked in the system dialog exists (the replace-file question, the folder a Save dialog opens in), then re-runs the command with that path, which the engine checks as usual",
     ),

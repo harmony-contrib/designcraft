@@ -28,6 +28,11 @@ pub(crate) use files::browser_import_tests;
 pub use files::opens_as_document;
 
 impl DesignApp {
+    /// Name of this distribution, independent of the document format.
+    pub fn display_name(&self) -> &'static str {
+        self.services.branding.map_or("DesignCraft", |branding| branding.name)
+    }
+
     /// Start the background font scan, establish the monotonic timing origin, and initialize document, view, input, screenshot, dialog and control state.
     pub fn new(session: Session, services: Services) -> Self {
         // The font menus and the first file opened need the installed fonts: catalog them now.

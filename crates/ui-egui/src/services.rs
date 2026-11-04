@@ -25,6 +25,8 @@ pub type Inbox = std::sync::Arc<std::sync::Mutex<Vec<ImportedFile>>>;
 /// app asks for them itself and the host shows them (`DesignApp::show_file_dialogs`).
 #[derive(Default)]
 pub struct Services {
+    /// Identity for a separately distributed host; `None` retains upstream branding.
+    pub branding: Option<crate::Branding>,
     #[cfg(target_env = "ohos")]
     pub ohos_dialog: Option<OhosDialogFn>,
     /// A menu paste awaits the Ability pasteboard before executing the original command.

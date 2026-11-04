@@ -9,6 +9,11 @@ description = "DesignCraft egui frontend (InDesign-style UI); swappable — noth
 [lints]
 workspace = true
 
+[features]
+default = ["upstream-branding"]
+# Downstream distributions disable this to omit the ArtCraft trademark artwork.
+upstream-branding = []
+
 [dependencies]
 craft-ui = { workspace = true, features = ["native-windows"] }
 craft-window = { workspace = true }

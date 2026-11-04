@@ -15,6 +15,7 @@ pub const BRAND: Color32 = Color32::from_rgb(0x4e, 0x7b, 0xfb);
 pub const DISCORD: Color32 = Color32::from_rgb(0x58, 0x65, 0xf2);
 
 /// The ArtCraft mark outline (viewBox -10 -19.42 136.34 136.34), from `docs/brand/artcraft-mark.svg`.
+#[cfg(feature = "upstream-branding")]
 const MARK_PATH: &str = "M104.28,49.49L81.55,0h-31.23l-3.17,4.76L14.75,53.63,0,75.85l21.55,21.55,63.79-36.94,16.99,37.04,14.01-21.74-12.06-26.27ZM32.89,65.66l32.42-48.87,10.91,23.77-43.32,25.09Z";
 
 /// The other ArtCraft apps (app-page slug, name, what it is) — same list as the README.
@@ -32,33 +33,58 @@ pub const ABOUT_TABS: [&str; 3] = ["About", "Contributors", "Models"];
 
 /// Paint the ArtCraft mark into `rect` (square), rasterised once per size and cached.
 pub fn paint_mark(ui: &egui::Ui, rect: Rect, color: Color32) {
-    use designcraft_render::vello_cpu::{self, kurbo, peniko};
-    let ctx = ui.ctx();
-    let ppp = ctx.pixels_per_point();
-    let px = ((rect.width().min(rect.height()) * ppp).round() as u32).clamp(8, 1024);
-    let key = egui::Id::unique(("artcraft_mark", px, color.to_array()));
-    let tex: Option<egui::TextureHandle> = ctx.data(|d| d.get_temp(key));
-    let tex = tex.unwrap_or_else(|| {
-        let mut rc = vello_cpu::RenderContext::new_with(px as u16, px as u16, vello_cpu::RenderSettings { num_threads: 0, ..Default::default() });
-        let k = px as f64 / 136.34;
-        rc.set_transform(kurbo::Affine::scale(k) * kurbo::Affine::translate((10.0, 19.42)));
-        let [r, g, b, a] = color.to_srgba_unmultiplied();
-        rc.set_paint(peniko::Color::from_rgba8(r, g, b, a));
-        if let Ok(p) = kurbo::BezPath::from_svg(MARK_PATH) {
-            rc.fill_path(&p);
-        }
-        rc.flush();
-        let mut pm = vello_cpu::Pixmap::new(px as u16, px as u16);
-        let mut res = vello_cpu::Resources::new();
-        rc.render(&mut pm, &mut res);
-        let ci = egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data_as_u8_slice());
-        let t = crate::widgets::load_texture(ctx, "artcraft_mark", ci, egui::TextureOptions::LINEAR);
-        ctx.data_mut(|d| d.insert_temp(key, t.clone()));
-        t
+    #[cfg(not(feature = "upstream-branding"))]
+    let _ = (ui, rect, color);
+    #[cfg(feature = "upstream-branding")]
+    {
+        use designcraft_render::vello_cpu::{self, kurbo, peniko};
+        let ctx = ui.ctx();
+        let ppp = ctx.pixels_per_point();
+        let px = ((rect.width().min(rect.height()) * ppp).round() as u32).clamp(8, 1024);
+        let key = egui::Id::unique(("artcraft_mark", px, color.to_array()));
+        let tex: Option<egui::TextureHandle> = ctx.data(|d| d.get_temp(key));
+        let tex = tex.unwrap_or_else(|| {
+            let mut rc = vello_cpu::RenderContext::new_with(px as u16, px as u16, vello_cpu::RenderSettings { num_threads: 0, ..Default::default() });
+            let k = px as f64 / 136.34;
+            rc.set_transform(kurbo::Affine::scale(k) * kurbo::Affine::translate((10.0, 19.42)));
+            let [r, g, b, a] = color.to_srgba_unmultiplied();
+            rc.set_paint(peniko::Color::from_rgba8(r, g, b, a));
+            if let Ok(p) = kurbo::BezPath::from_svg(MARK_PATH) {
+                rc.fill_path(&p);
+            }
+            rc.flush();
+            let mut pm = vello_cpu::Pixmap::new(px as u16, px as u16);
+            let mut res = vello_cpu::Resources::new();
+            rc.render(&mut pm, &mut res);
+            let ci = egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data_as_u8_slice());
+            let t = crate::widgets::load_texture(ctx, "artcraft_mark", ci, egui::TextureOptions::LINEAR);
+            ctx.data_mut(|d| d.insert_temp(key, t.clone()));
+            t
+        });
+        let side = rect.width().min(rect.height());
+        let r = Rect::from_center_size(rect.center(), vec2(side, side));
+        ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+}
+
+/// Paint the current distribution's mark, retaining the upstream mark for unconfigured hosts.
+pub fn paint_brand(ui: &egui::Ui, rect: Rect, color: Color32, branding: Option<crate::Branding>) {
+    let Some(branding) = branding else {
+        paint_mark(ui, rect, color);
+        return;
+    };
+    let key = branding.icon_key();
+    let texture = ui.ctx().data(|data| data.get_temp::<Option<egui::TextureHandle>>(key)).unwrap_or_else(|| {
+        let texture = designcraft_render::decode_pixmap(branding.icon_png).map(|pixmap| {
+            let image = egui::ColorImage::from_rgba_premultiplied([pixmap.width() as usize, pixmap.height() as usize], pixmap.data_as_u8_slice());
+            crate::widgets::load_texture(ui.ctx(), "host-brand", image, egui::TextureOptions::LINEAR)
+        });
+        ui.ctx().data_mut(|data| data.insert_temp(key, texture.clone()));
+        texture
     });
-    let side = rect.width().min(rect.height());
-    let r = Rect::from_center_size(rect.center(), vec2(side, side));
-    ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    if let Some(texture) = texture {
+        ui.painter().image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
 }
 
 /// A speech-bubble glyph (drawn in code) for Discord buttons.
@@ -156,18 +182,22 @@ pub fn show(app: &mut DesignApp, ctx: &egui::Context) {
         ui.vertical_centered(|ui| {
             ui.add_space(8.0);
             let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
-            paint_mark(ui, r, BRAND);
+            paint_brand(ui, r, BRAND, app.services.branding);
             ui.add_space(6.0);
-            ui.label(crate::rtl::widget(
-                ui,
-                egui::RichText::new(crate::i18n::tr(&app.ui.language, "DesignCraft")).font(semibold(26.0)).color(t.text_strong),
-            ));
+            ui.label(crate::rtl::widget(ui, egui::RichText::new(app.display_name()).font(semibold(26.0)).color(t.text_strong)));
             crate::rtl::label(
                 ui,
                 egui::RichText::new(format!("{} {}", crate::i18n::tr(&app.ui.language, "Version"), env!("CARGO_PKG_VERSION")))
                     .size(12.0)
                     .color(t.text_dim),
             );
+            if let Some(branding) = app.services.branding {
+                ui.label(branding.attribution);
+                if ui.button(crate::i18n::tr(&app.ui.language, "  Close  ")).clicked() {
+                    app.ui.about = false;
+                }
+                return;
+            }
             ui.add_space(4.0);
             ui.label(crate::rtl::widget(
                 ui,
