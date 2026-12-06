@@ -2437,6 +2437,7 @@ version = "0.22.0"
 dependencies = [
  "craft-cms",
  "kurbo",
+ "log",
  "proptest",
  "serde",
  "serde_json",
