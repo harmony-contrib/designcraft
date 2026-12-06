@@ -278,6 +278,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let mut session = Session::new();
             session.recovery_dir = Some(designcraft_engine::recovery::run_dir(&directory.join("Recovery")).map_err(std::io::Error::other)?);
             let mut app = DesignApp::new(session, services);
+            app.install_framework(&cc.egui_ctx);
             let preferences = preferences::Preferences::load(&directory, &mut app);
             #[cfg(feature = "ohos-control")]
             {

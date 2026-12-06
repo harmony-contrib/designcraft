@@ -40,14 +40,11 @@ OHOS_NDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony \
 ./packaging/ohos/build-hap.sh --features ohos-control
 ```
 
-`build-rust.sh` uses the pinned lockfile and SDK LLVM linker. The pinned
-`craft-keymap` has an exhaustive OS match that predates egui's OHOS variant, so
-`stage-rust.py` copies the Rust workspace to `target/designcraft-ohos-build` and
-applies the two-line `keymap-ohos.patch` to a private copy of that dependency.
-Its manifest is normalized from locked Cargo metadata; the staged lockfile changes
-only that package's source to the private path, keeping all versions and other
-revisions/checksums. The original sources, lockfile and Cargo cache stay intact.
-Use this script for OHOS builds until the shared dependency incorporates the fix.
+The Rust build uses the workspace lockfile and the SDK's C and C++ compilers, sysroot and
+linker. The ARM64 build enables FP16 for the renderer. A consuming Cargo workspace must
+apply the same egui, winit and renderer patches as the DesignCraft workspace and pin
+`craft-dialogs` to the same craft-libs revision as the frontend, since its request and
+answer types cross the host boundary.
 
 `build-hap.sh` copies
 the Stage project and Ability plugins into `target/designcraft-hap`, applies
