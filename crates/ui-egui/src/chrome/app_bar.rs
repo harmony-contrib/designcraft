@@ -339,7 +339,12 @@ mod framework {
         let app_ref: &DesignApp = app;
         let mut close = false;
         let resp = egui::Panel::top("app_bar").frame(egui::Frame::NONE).resizable(false).show(ui, |ui| {
-            let out = TitleBar::new().title_when_native().show_titled(
+            // On OpenHarmony, the native OS title bar sits directly above; omit `.title_when_native()`
+            // so menus and workspace controls stay in a single compact top bar without repeating the title.
+            let bar = TitleBar::new();
+            #[cfg(not(target_env = "ohos"))]
+            let bar = bar.title_when_native();
+            let out = bar.show_titled(
                 ui,
                 title,
                 |ui, _| {
