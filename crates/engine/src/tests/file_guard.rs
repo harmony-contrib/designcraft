@@ -36,7 +36,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     (
         "ui-egui/src/theme.rs",
-        "OHOS UI fallback reads only the two fixed HarmonyOS Sans SC/TC files under /system/fonts, capped at 40 MiB per file; no command parameter or document path reaches this reader",
+        "OHOS UI fallback reads only the four fixed HarmonyOS CJK fallback files under /system/fonts (at most two loaded), capped at 40 MiB per file; no command parameter or document path reaches this reader",
     ),
     (
         "ui-egui/src/app/file_dialogs.rs",

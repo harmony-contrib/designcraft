@@ -278,13 +278,87 @@ pub fn install_fonts(ctx: &egui::Context, lang: &str) -> bool {
     let craft = designcraft_fonts::CRAFT_FONTS;
     let mut defs = font_definitions(craft, lang);
     let system = system_ui_fonts(craft);
-    let found = system.is_some();
-    if let Some(system) = &system {
-        add_system_fallbacks(&mut defs, system, lang);
-    }
+    #[cfg(target_env = "ohos")]
+    let found = apply_system_or_ohos_fallbacks(&mut defs, system.as_deref(), ohos_system_cjk_fonts(), craft, lang);
+    #[cfg(not(target_env = "ohos"))]
+    let found = {
+        let found = system.is_some();
+        if let Some(system) = &system {
+            add_system_fallbacks(&mut defs, system, lang);
+        }
+        found
+    };
     note_framework_faces(ctx);
     ctx.set_fonts(defs);
     found
+}
+
+#[cfg(target_env = "ohos")]
+const OHOS_CJK_FONTS: &[(&str, &str, &str)] = &[
+    ("Hans", "HarmonyOS Sans SC", "/system/fonts/HarmonyOS_Sans_SC.ttf"),
+    ("Hant", "HarmonyOS Sans TC", "/system/fonts/HarmonyOS_Sans_TC.ttf"),
+    ("Hans", "Noto Sans CJK", "/system/fonts/NotoSansCJK-Regular.ttc"),
+    ("Hans", "HarmonyOS Sans", "/system/fonts/HarmonyOS_Sans.ttf"),
+];
+
+#[cfg(any(target_env = "ohos", test))]
+const MAX_OHOS_FONT_BYTES: usize = 40 << 20;
+
+#[cfg(any(target_env = "ohos", test))]
+const MAX_OHOS_CJK_FACES: usize = 2;
+
+#[cfg(any(target_env = "ohos", test))]
+fn load_ohos_cjk_fonts_from(candidates: &[(&'static str, &'static str, &str)]) -> Vec<SystemFont> {
+    use std::io::Read as _;
+    let mut faces: Vec<SystemFont> = Vec::new();
+    for &(script, family, path) in candidates {
+        let mut bytes = Vec::new();
+        if let Ok(file) = std::fs::File::open(path)
+            && file.take((MAX_OHOS_FONT_BYTES as u64) + 1).read_to_end(&mut bytes).is_ok()
+            && !bytes.is_empty()
+            && bytes.len() <= MAX_OHOS_FONT_BYTES
+        {
+            faces.push(SystemFont::new(script, family.into(), bytes, 0));
+            // Stop after the first pair (e.g. SC + TC) to avoid duplicating large CJK atlases.
+            if faces.len() >= MAX_OHOS_CJK_FACES {
+                break;
+            }
+        }
+    }
+    faces
+}
+
+#[cfg(target_env = "ohos")]
+fn ohos_system_cjk_fonts() -> &'static [SystemFont] {
+    static OHOS_FACES: std::sync::OnceLock<Vec<SystemFont>> = std::sync::OnceLock::new();
+    OHOS_FACES.get_or_init(|| load_ohos_cjk_fonts_from(OHOS_CJK_FONTS))
+}
+
+#[cfg(any(target_env = "ohos", test))]
+fn filter_ohos_cjk_fonts(faces: &[SystemFont], craft: &[designcraft_fonts::CraftFont]) -> Vec<SystemFont> {
+    faces.iter().filter(|face| !craft.iter().any(|f| f.scripts.contains(&face.script))).cloned().collect()
+}
+
+/// Apply cataloged system fallbacks when ready; otherwise fall back to preloaded OHOS CJK faces so
+/// Frame 1 already renders CJK and callers do not trigger a second post-scan `ctx.set_fonts` swap.
+#[cfg(any(target_env = "ohos", test))]
+fn apply_system_or_ohos_fallbacks(
+    defs: &mut FontDefinitions,
+    system: Option<&[SystemFont]>,
+    ohos: &[SystemFont],
+    craft: &[designcraft_fonts::CraftFont],
+    lang: &str,
+) -> bool {
+    if let Some(system) = system {
+        add_system_fallbacks(defs, system, lang);
+        return true;
+    }
+    let filtered = filter_ohos_cjk_fonts(ohos, craft);
+    if filtered.is_empty() {
+        return false;
+    }
+    add_system_fallbacks(defs, &filtered, lang);
+    true
 }
 
 /// Tells the framework which faces the interface draws with. Its strong roles (section headings, titles, strong body
@@ -408,25 +482,7 @@ fn system_ui_fonts(craft: &[designcraft_fonts::CraftFont]) -> Option<Vec<SystemF
 fn installed_ui_fonts(db: &designcraft_fonts::FontDb, craft: &[designcraft_fonts::CraftFont]) -> Vec<SystemFont> {
     let mut faces: Vec<SystemFont> = Vec::new();
     #[cfg(target_env = "ohos")]
-    {
-        use std::io::Read as _;
-        for (script, family, path) in [
-            ("Hans", "HarmonyOS Sans SC", "/system/fonts/HarmonyOS_Sans_SC.ttf"),
-            ("Hant", "HarmonyOS Sans TC", "/system/fonts/HarmonyOS_Sans_TC.ttf"),
-        ] {
-            if craft.iter().any(|f| f.scripts.contains(&script)) {
-                continue;
-            }
-            let mut bytes = Vec::new();
-            if let Ok(file) = std::fs::File::open(path)
-                && file.take((40 << 20) + 1).read_to_end(&mut bytes).is_ok()
-                && !bytes.is_empty()
-                && bytes.len() <= 40 << 20
-            {
-                faces.push(SystemFont::new(script, family.into(), bytes, 0));
-            }
-        }
-    }
+    faces.extend(filter_ohos_cjk_fonts(ohos_system_cjk_fonts(), craft));
     for (script, sample, families) in SYSTEM_UI_FONTS {
         if craft.iter().any(|f| f.scripts.contains(script)) {
             continue;
@@ -1033,6 +1089,57 @@ mod japanese_font_tests {
         });
         // And the real installer works with whatever this build has.
         super::install_fonts(&egui::Context::default(), "ja");
+    }
+
+    #[test]
+    fn ohos_cjk_fallback_loads_first_two_present_faces_and_skips_second_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = designcraft_fonts::testing::font_with("HarmonyOS Test", &['中', '文']).unwrap();
+        let sc = dir.path().join("HarmonyOS_Sans_SC.ttf");
+        let missing = dir.path().join("HarmonyOS_Sans_TC.ttf");
+        let noto = dir.path().join("NotoSansCJK-Regular.ttc");
+        let extra = dir.path().join("HarmonyOS_Sans.ttf");
+        std::fs::write(&sc, &bytes).unwrap();
+        std::fs::write(&noto, &bytes).unwrap();
+        std::fs::write(&extra, &bytes).unwrap();
+        let candidates = [
+            ("Hans", "HarmonyOS Sans SC", sc.to_str().unwrap()),
+            ("Hant", "HarmonyOS Sans TC", missing.to_str().unwrap()),
+            ("Hans", "Noto Sans CJK", noto.to_str().unwrap()),
+            ("Hans", "HarmonyOS Sans", extra.to_str().unwrap()),
+        ];
+        let loaded = super::load_ohos_cjk_fonts_from(&candidates);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].family, "HarmonyOS Sans SC");
+        assert_eq!(loaded[1].family, "Noto Sans CJK");
+
+        // When background cataloging is not ready yet, OHOS CJK faces are still added and marked ready
+        // so Frame 1 renders CJK and frame.rs does not fire a second ctx.set_fonts relayout.
+        let mut defs = super::font_definitions(&[], "zh-cn");
+        assert!(super::apply_system_or_ohos_fallbacks(&mut defs, None, &loaded, &[], "zh-cn"));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace, egui::FontFamily::Name("semibold".into())] {
+            let stack = &defs.families[&family];
+            assert!(stack.iter().any(|n| n == "system-HarmonyOS Sans SC"), "{family:?}: {stack:?}");
+            assert!(stack.iter().any(|n| n == "system-Noto Sans CJK"), "{family:?}: {stack:?}");
+        }
+
+        // Rebuilding defs later with cataloged system faces preserves the OHOS CJK fallback.
+        let mut rebuilt = super::font_definitions(&[], "en");
+        assert!(super::apply_system_or_ohos_fallbacks(&mut rebuilt, Some(&loaded), &loaded, &[], "en"));
+        assert!(rebuilt.families[&egui::FontFamily::Proportional].iter().any(|n| n == "system-HarmonyOS Sans SC"));
+
+        // If craft-fonts already covers Hans and there are no cataloged fonts, keep waiting.
+        let craft = Box::leak(
+            vec![designcraft_fonts::CraftFont {
+                family: "Craft Hans",
+                style: "Regular",
+                scripts: &["Hans"],
+                bytes: Box::leak(bytes.into_boxed_slice()),
+            }]
+            .into_boxed_slice(),
+        );
+        let mut covered = super::font_definitions(craft, "zh-cn");
+        assert!(!super::apply_system_or_ohos_fallbacks(&mut covered, None, &loaded, craft, "zh-cn"));
     }
 }
 
