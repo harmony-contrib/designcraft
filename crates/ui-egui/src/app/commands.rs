@@ -46,6 +46,25 @@ impl DesignApp {
         }
         let r = self.session.execute(id, &params).map_err(|e| e.to_string());
         self.after_engine();
+        // A new or opened document leaves Home's start screen for its canvas (the start screen's
+        // sample button runs `file.newSample`, and activating a document shows its canvas too).
+        if r.is_ok()
+            && matches!(
+                id,
+                "file.new"
+                    | "file.newSample"
+                    | "file.open"
+                    | "file.openIdml"
+                    | "file.openBytes"
+                    | "file.openRecent"
+                    | "file.recovery.open"
+                    | "file.activate"
+            )
+        {
+            self.ui.show_start_screen = false;
+            // A rail activation belongs to one document: another document's click is not the same slot's second.
+            self.ui.last_tool_activation = None;
+        }
         match &r {
             Err(e) => self.status(e.clone()),
             // Copied text goes to the system clipboard too, whichever way Copy was chosen.
